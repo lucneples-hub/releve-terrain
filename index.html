@@ -366,7 +366,7 @@ function menuEnvoi(r) {
 }
 function vueResume(app, bar, r) {
   $('#hTitre').textContent = 'Résumé';
-  app.innerHTML = '<h2>' + esc(titreReleve(r)) + '</h2><div class="resume"></div><p class="hint" style="margin-top:12px">Au bureau, le fichier .json s\'ouvre dans Fabrique à précos : bouton « 📋 Relevé terrain ».</p>';
+  app.innerHTML = '<h2>' + esc(titreReleve(r)) + '</h2><div class="resume"></div><p class="hint" style="margin-top:12px">Au bureau, glissez simplement la pièce jointe du mail (fichier .json) sur la fenêtre de Fabrique à précos, sans l\'ouvrir.</p>';
   app.querySelector('.resume').textContent = texteResume(r);
   bar.innerHTML = '<button class="btn" id="bSend">✉️ Enregistrer / envoyer</button>'; $('#bSend').onclick = () => menuEnvoi(r);
 }
