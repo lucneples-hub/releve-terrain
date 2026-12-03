@@ -41,6 +41,11 @@ textarea{min-height:76px;resize:vertical}
 .opt.so{color:var(--mut);font-style:italic}
 .opt.cur{border-color:var(--b);background:var(--b2);font-weight:600}
 .opt.cur small.act{background:var(--b);color:#fff}
+.ligneSup{display:flex;gap:8px;align-items:stretch;margin-bottom:10px}
+.ligneSup .it{margin-bottom:0;flex:1}
+.repRow{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line)}
+.repRow .rep{border-bottom:0}
+.repRow .corb{min-height:44px}
 .rep{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:8px 0;font:inherit;color:inherit}
 .rep div{flex:1}
 .rep .chg{color:var(--b);font-size:14px;font-weight:600}
@@ -249,7 +254,7 @@ function vueReleve(app, bar, r) {
     '<div class="row2b">' + ch('date', 'Le', '', 'date') + ch('auteur', 'Relevé par', 'ex. LN 34') + '</div></div>' +
     '<h3>Postes relevés (' + r.postes.length + ')</h3>' +
     (r.postes.length ? groupes.map(g => '<h3 style="color:var(--b);margin-top:12px">' + esc(g) + '</h3>' + r.postes.filter(p => p.cells[0] === g).map(p =>
-      '<button class="it poste" data-p="' + p.id + '"><div><b>' + esc(filTexte(p) || '(groupe seul)') + '</b>' + (p.ou ? '<small>Où : ' + esc(p.ou) + '</small>' : '') + (p.note ? '<small>' + esc(p.note) + '</small>' : '') + '<span class="reste">' + esc(resteTexte(p)) + '</span></div>›</button>').join('')).join('')
+      '<div class="ligneSup"><button class="it poste" data-p="' + p.id + '"><div><b>' + esc(filTexte(p) || '(groupe seul)') + '</b>' + (p.ou ? '<small>Où : ' + esc(p.ou) + '</small>' : '') + (p.note ? '<small>' + esc(p.note) + '</small>' : '') + '<span class="reste">' + esc(resteTexte(p)) + '</span></div>›</button><button class="corb" data-delp="' + p.id + '" title="Supprimer ce poste" aria-label="Supprimer ce poste">🗑</button></div>').join('')).join('')
       : '<div class="vide">Aucun poste. « + Ajouter un poste » : choisissez le groupe (l\'élément de façade), puis répondez aux questions.</div>') +
     '<div style="display:flex;gap:10px;margin:18px 0 8px;flex-wrap:wrap"><button class="btn l" id="bRes">Voir le résumé</button><button class="btn d" id="bDel">Supprimer ce relevé</button></div>';
   app.querySelectorAll('[data-f]').forEach(i => i.oninput = () => {
@@ -257,6 +262,10 @@ function vueReleve(app, bar, r) {
     touche(r); $('#hTitre').textContent = titreReleve(r);
   });
   app.querySelectorAll('[data-p]').forEach(b => b.onclick = () => aller({vue: 'poste', id: r.id, p: b.dataset.p}));
+  app.querySelectorAll('[data-delp]').forEach(b => b.onclick = () => {
+    const p = r.postes.find(x => x.id === b.dataset.delp); if (!p) return;
+    demander('Supprimer le poste « ' + p.cells[0] + (filTexte(p) ? ' › ' + filTexte(p) : '') + (p.ou ? ' — ' + p.ou : '') + ' » de ce relevé ?', 'Supprimer', 'Annuler', () => { r.postes = r.postes.filter(x => x.id !== p.id); touche(r); rendu(); toast('Poste supprimé'); });
+  });
   $('#bRes').onclick = () => aller({vue: 'resume', id: r.id});
   $('#bDel').onclick = () => demander('Supprimer définitivement le relevé « ' + titreReleve(r) + ' » de ce téléphone ?', 'Supprimer', 'Annuler', () => { RELEVES = RELEVES.filter(x => x.id !== r.id); sauver(); aller({vue: 'liste'}, false); });
   bar.innerHTML = '<button class="btn l" id="bAdd">+ Ajouter un poste</button><button class="btn" id="bSend">✉️ Envoyer</button>';
@@ -296,11 +305,11 @@ function vueCascade(app, bar, r) {
     (actuel !== undefined ? '<p class="hint" style="margin-top:-4px">Réponse actuelle : <b>' + esc(actuel == null ? 'passée' : (actuel === '' ? 'sans objet' : actuel)) + '</b>. Touchez un autre choix pour la changer ; les réponses suivantes sont gardées si elles restent possibles.</p>' : '') +
     c.liste.map((o, k) => { const cur = actuel != null && norm(o.v) === norm(actuel);
       const bt = '<button class="opt' + (o.aj ? ' aj' : '') + (cur ? ' cur' : '') + (long ? ' long' : '') + '" data-k="' + k + '"><span>' + esc(o.v) + '</span>' + (cur ? '<small class="act">actuel</small>' : (o.n ? '<small>' + o.n + '</small>' : '')) + '</button>';
-      return col === 0 ? bt : '<div class="optrow">' + bt + '<button class="x2" data-x2="' + k + '" title="Créer une variante à partir de ce choix" aria-label="Variante de ce choix">×2</button><button class="corb" data-del="' + k + '" title="Retirer ce choix de la liste" aria-label="Retirer ce choix">🗑</button></div>'; }).join('') +
+      return col === 0 ? bt : '<div class="optrow">' + bt + '<button class="x2" data-x2="' + k + '" title="Créer une variante à partir de ce choix" aria-label="Variante de ce choix">×2</button></div>'; }).join('') +
     (c.sansObjet ? '<button class="opt so" data-so="1"><span>Sans objet ici (garder seulement les lignes où la question ne se pose pas)</span></button>' : '') +
     '<button class="opt plus" id="bPlus"><span>+ Ajouter ' + (col === 0 ? 'un groupe' : 'un choix') + '</span></button></div>' +
     '<div class="ajoutRow" id="rowAj" hidden><textarea class="ajout" rows="1" placeholder="' + (col === 0 ? 'Nom du groupe' : 'Nouveau choix') + '" enterkeyhint="done"></textarea><div class="ajBtns"><button class="btn l" id="bAnnAj">Annuler</button><button class="btn" id="bOkAj">OK</button></div></div>' +
-    '<p class="hint" style="margin-top:14px">Les ajouts sont mémorisés et reproposés aux relevés suivants. 🗑 retire un choix de la liste.</p>';
+    '<p class="hint" style="margin-top:14px">Les ajouts sont mémorisés et reproposés aux relevés suivants (appui long sur un ajout pour le retirer).</p>';
   app.innerHTML = h;
   // Après une réponse : les réponses suivantes déjà données sont gardées tant qu'elles restent possibles
   const garderSuite = () => {
@@ -373,7 +382,7 @@ function vuePoste(app, bar, r) {
   $('#hTitre').textContent = p.cells[0];
   app.innerHTML = '<h2>' + esc(p.cells[0]) + '</h2><p class="hint">Touchez une réponse pour la changer.</p><div class="card">' + p.cells.slice(1).map((v, k) => {
     const i = k + 1;
-    return '<button class="rep" data-q="' + i + '"><div><small style="color:var(--mut)">' + esc(LIB[i]) + '</small><br>' + (v == null ? '<i style="color:var(--mut)">à choisir au bureau</i>' : (v === '' ? '<i>sans objet</i>' : esc(v) + (p.aj.includes(i) ? ' <small style="color:#7a5313">(ajout terrain)</small>' : ''))) + '</div><span class="chg">' + (v == null ? 'Choisir' : 'Changer') + ' ›</span></button>';
+    return '<div class="repRow"><button class="rep" data-q="' + i + '"><div><small style="color:var(--mut)">' + esc(LIB[i]) + '</small><br>' + (v == null ? '<i style="color:var(--mut)">à choisir au bureau</i>' : (v === '' ? '<i>sans objet</i>' : esc(v) + (p.aj.includes(i) ? ' <small style="color:#7a5313">(ajout terrain)</small>' : ''))) + '</div><span class="chg">' + (v == null ? 'Choisir' : 'Changer') + ' ›</span></button>' + (v != null ? '<button class="corb" data-efface="' + i + '" title="Effacer cette réponse" aria-label="Effacer cette réponse">🗑</button>' : '') + '</div>';
   }).join('') + '</div>' +
   '<label class="f">Où ? (facultatif)<input id="ouP" value="' + esc(p.ou || '') + '" placeholder="ex. porte de droite"></label>' +
   '<label class="f">Note (quantités, n° de photo…)<textarea id="note">' + esc(p.note) + '</textarea></label>' +
@@ -390,6 +399,12 @@ function vuePoste(app, bar, r) {
   };
   $('#bMod').onclick = () => modifier(1);
   app.querySelectorAll('[data-q]').forEach(el => el.onclick = () => modifier(+el.dataset.q));
+  app.querySelectorAll('[data-efface]').forEach(el => el.onclick = () => {
+    const k = +el.dataset.efface, v = p.cells[k];
+    demander('Effacer la réponse « ' + (v === '' ? 'sans objet' : v) + ' » (' + LIB[k].toLowerCase() + ') ? Elle repassera « à choisir au bureau ».', 'Effacer', 'Annuler', () => {
+      p.cells[k] = null; p.aj = p.aj.filter(x => x !== k); touche(r); rendu();
+    });
+  });
   $('#bSup').onclick = () => demander('Supprimer ce poste ?', 'Supprimer', 'Annuler', () => { r.postes = r.postes.filter(x => x.id !== p.id); touche(r); history.back(); });
   bar.innerHTML = '<button class="btn" id="bOk">✓ OK</button>'; $('#bOk').onclick = () => history.back();
 }
