@@ -41,6 +41,11 @@ textarea{min-height:76px;resize:vertical}
 .opt.so{color:var(--mut);font-style:italic}
 .opt.plus{border-style:dashed;color:var(--b);font-weight:600;background:transparent}
 .opt.long{font-size:15px}
+.optrow{display:flex;gap:8px;align-items:stretch}
+.optrow .opt{flex:1}
+.x2{flex:none;min-width:52px;border-radius:12px;border:1.5px dashed var(--ocre);background:#fff;color:#7a5313;font:600 15px/1 inherit;font-family:inherit}
+.ou{display:block;margin:4px 0 2px;font-size:14px;color:var(--mut)}
+.ou input{display:block;width:100%;margin-top:4px;font:16px/1.3 inherit;font-family:inherit;padding:10px 12px;border:1.5px solid #c3ccda;border-radius:10px;background:#fff;color:var(--ink)}
 .grp{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
 .grp .opt{min-height:60px;font-weight:600}
 .ajoutRow{display:flex;gap:8px;margin-top:8px}
@@ -207,7 +212,7 @@ function vueReleve(app, bar, r) {
     '<div class="row2b">' + ch('date', 'Le', '', 'date') + ch('auteur', 'Relevé par', 'ex. LN 34') + '</div></div>' +
     '<h3>Postes relevés (' + r.postes.length + ')</h3>' +
     (r.postes.length ? groupes.map(g => '<h3 style="color:var(--b);margin-top:12px">' + esc(g) + '</h3>' + r.postes.filter(p => p.cells[0] === g).map(p =>
-      '<button class="it poste" data-p="' + p.id + '"><div><b>' + esc(filTexte(p) || '(groupe seul)') + '</b>' + (p.note ? '<small>' + esc(p.note) + '</small>' : '') + '<span class="reste">' + esc(resteTexte(p)) + '</span></div>›</button>').join('')).join('')
+      '<button class="it poste" data-p="' + p.id + '"><div><b>' + esc(filTexte(p) || '(groupe seul)') + '</b>' + (p.ou ? '<small>Où : ' + esc(p.ou) + '</small>' : '') + (p.note ? '<small>' + esc(p.note) + '</small>' : '') + '<span class="reste">' + esc(resteTexte(p)) + '</span></div>›</button>').join('')).join('')
       : '<div class="vide">Aucun poste. « + Ajouter un poste » : choisissez le groupe (l\'élément de façade), puis répondez aux questions.</div>') +
     '<div style="display:flex;gap:10px;margin:18px 0 8px;flex-wrap:wrap"><button class="btn l" id="bRes">Voir le résumé</button><button class="btn d" id="bDel">Supprimer ce relevé</button></div>';
   app.querySelectorAll('[data-f]').forEach(i => i.oninput = () => {
@@ -226,7 +231,7 @@ function vueReleve(app, bar, r) {
 function colCourante(b) { for (let i = 0; i < 7; i++) if (b.cells[i] === undefined) return i; return 7; }
 function enregistrerBrouillon(r) {
   const b = brouillon; brouillon = null;
-  const p = {id: b.id, cells: [0, 1, 2, 3, 4, 5, 6].map(i => b.cells[i] === undefined ? null : b.cells[i]), aj: b.aj.slice(), note: b.note || ''};
+  const p = {id: b.id, cells: [0, 1, 2, 3, 4, 5, 6].map(i => b.cells[i] === undefined ? null : b.cells[i]), aj: b.aj.slice(), note: b.note || '', ou: (b.ou || '').trim()};
   const i = r.postes.findIndex(x => x.id === p.id);
   if (i >= 0) r.postes[i] = p; else r.postes.push(p);
   sauver();
@@ -246,10 +251,12 @@ function vueCascade(app, bar, r) {
   const fil = b.cells.slice(0, col).map((v, i) => '<button data-fil="' + i + '" class="' + (v == null ? 'passe' : (b.aj.includes(i) ? 'aj' : '')) + '" title="Revenir à cette question">' + esc(v == null ? LIB[i] + ' : passé' : v) + '</button>').join('');
   const long = col >= 4;
   let h = (fil ? '<div class="fil">' + fil + '</div>' : '') +
+    (col > 0 ? '<label class="ou">Où ? <i>(facultatif : n° ou texte, ex. « porte de droite »)</i><input id="ou" value="' + esc(b.ou || '') + '" placeholder="ex. porte de droite, façade cour, fenêtre 3…" enterkeyhint="done"></label>' : '') +
     '<h2>' + esc(QUESTIONS[col]) + '</h2>' +
     (col > 0 ? '<p class="hint">' + (c.lignes ? c.lignes + ' ligne' + (c.lignes > 1 ? 's' : '') + ' de la base encore possible' + (c.lignes > 1 ? 's' : '') : 'Choix ajouté sur le terrain : la base n\'a pas de ligne correspondante') + '. « Terminer ici » laisse la suite pour le bureau.</p>' : '') +
     '<div class="' + (col === 0 ? 'grp' : 'opts') + '">' +
-    c.liste.map((o, k) => '<button class="opt' + (o.aj ? ' aj' : '') + (long ? ' long' : '') + '" data-k="' + k + '"><span>' + esc(o.v) + '</span>' + (o.n ? '<small>' + o.n + '</small>' : '') + '</button>').join('') +
+    c.liste.map((o, k) => { const bt = '<button class="opt' + (o.aj ? ' aj' : '') + (long ? ' long' : '') + '" data-k="' + k + '"><span>' + esc(o.v) + '</span>' + (o.n ? '<small>' + o.n + '</small>' : '') + '</button>';
+      return col === 0 ? bt : '<div class="optrow">' + bt + '<button class="x2" data-x2="' + k + '" title="Créer une variante à partir de ce choix" aria-label="Variante de ce choix">×2</button></div>'; }).join('') +
     (c.sansObjet ? '<button class="opt so" data-so="1"><span>Sans objet ici (garder seulement les lignes où la question ne se pose pas)</span></button>' : '') +
     '<button class="opt plus" id="bPlus"><span>+ Ajouter ' + (col === 0 ? 'un groupe' : 'un choix') + '</span></button></div>' +
     '<div class="ajoutRow" id="rowAj" hidden><input class="ajout" placeholder="' + (col === 0 ? 'Nom du groupe' : 'Nouveau choix') + '" enterkeyhint="done"><button class="btn" id="bOkAj">OK</button></div>' +
@@ -263,7 +270,14 @@ function vueCascade(app, bar, r) {
       el.addEventListener('contextmenu', e => { e.preventDefault(); oublier(); }); el.addEventListener('touchstart', () => { tm = setTimeout(oublier, 700); }, {passive: true}); el.addEventListener('touchend', () => clearTimeout(tm)); el.addEventListener('touchmove', () => clearTimeout(tm), {passive: true}); }
   });
   const so = app.querySelector('[data-so]'); if (so) so.onclick = () => repondre('', false);
-  $('#bPlus').onclick = () => { $('#rowAj').hidden = false; $('#rowAj input').focus(); };
+  $('#bPlus').onclick = () => { $('#rowAj').hidden = false; $('#rowAj input').value = ''; $('#rowAj input').placeholder = col === 0 ? 'Nom du groupe' : 'Nouveau choix'; $('#rowAj input').focus(); };
+  app.querySelectorAll('[data-x2]').forEach(el => el.onclick = () => {
+    const o = c.liste[+el.dataset.x2], row = $('#rowAj'), inp = row.querySelector('input');
+    row.hidden = false; inp.value = o.v; inp.placeholder = 'Variante de ce choix';
+    el.closest('.optrow').after(row);
+    inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length);
+  });
+  const ouInp = $('#ou'); if (ouInp) ouInp.oninput = () => { b.ou = ouInp.value; };
   const ajouter = () => {
     const v = $('#rowAj input').value.trim(); if (!v) return;
     const g = col === 0 ? '*' : b.cells[0];
@@ -290,12 +304,14 @@ function vuePoste(app, bar, r) {
     const i = k + 1;
     return '<div style="padding:6px 0;border-bottom:1px solid var(--line)"><small style="color:var(--mut)">' + esc(LIB[i]) + '</small><br>' + (v == null ? '<i style="color:var(--mut)">à choisir au bureau</i>' : (v === '' ? '<i>sans objet</i>' : esc(v) + (p.aj.includes(i) ? ' <small style="color:#7a5313">(ajout terrain)</small>' : ''))) + '</div>';
   }).join('') + '</div>' +
-  '<label class="f">Note (localisation, quantités, n° de photo…)<textarea id="note">' + esc(p.note) + '</textarea></label>' +
+  '<label class="f">Où ? (facultatif)<input id="ouP" value="' + esc(p.ou || '') + '" placeholder="ex. porte de droite"></label>' +
+  '<label class="f">Note (quantités, n° de photo…)<textarea id="note">' + esc(p.note) + '</textarea></label>' +
   '<p class="hint">Restent ' + restantes(p.cells) + ' ligne(s) de la base pour ce poste.</p>' +
   '<div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn l" id="bMod">Modifier les réponses</button><button class="btn d" id="bSup">Supprimer ce poste</button></div>';
   $('#note').oninput = e => { p.note = e.target.value; sauver(); };
+  $('#ouP').oninput = e => { p.ou = e.target.value.trim(); sauver(); };
   $('#bMod').onclick = () => {
-    brouillon = {id: p.id, cells: [], aj: p.aj.slice(), note: p.note};
+    brouillon = {id: p.id, cells: [], aj: p.aj.slice(), note: p.note, ou: p.ou || ''};
     let n = 0; for (let i = 0; i < 7; i++) { if (p.cells[i] != null) n = i + 1; }
     for (let i = 0; i < n; i++) brouillon.cells[i] = p.cells[i];
     history.replaceState({vue: 'cascade', id: r.id}, ''); etat = {vue: 'cascade', id: r.id}; rendu();
@@ -312,7 +328,7 @@ function texteResume(r) {
   if (f.tel) L.push('Tél. : ' + f.tel);
   L.push('Le ' + dateFr(f.date) + (f.auteur ? ' — relevé par ' + f.auteur : ''));
   r.postes.forEach((p, n) => {
-    L.push('', (n + 1) + '. ' + p.cells[0].toUpperCase());
+    L.push('', (n + 1) + '. ' + p.cells[0].toUpperCase() + (p.ou ? ' — ' + p.ou : ''));
     p.cells.forEach((v, i) => { if (i && v != null) L.push('  ' + LIB[i] + ' : ' + (v === '' ? 'sans objet' : v) + (p.aj.includes(i) ? ' *' : '')); });
     const reste = p.cells.map((v, i) => v == null && i ? LIB[i] : null).filter(Boolean);
     if (reste.length) L.push('  À choisir au bureau : ' + reste.join(', '));
@@ -322,7 +338,7 @@ function texteResume(r) {
   return L.join('\n');
 }
 const donnees = r => ({format: 'releve-terrain', version: 2, id: r.id, exporte: new Date().toISOString(), base: BASE.version || '', fiche: r.fiche,
-  postes: r.postes.map(p => ({cells: p.cells, ajouts: p.aj, note: p.note.trim()}))});
+  postes: r.postes.map(p => ({cells: p.cells, ajouts: p.aj, ou: p.ou || '', note: p.note.trim()}))});
 const nomFichier = r => ('Relevé ' + [adresse(r.fiche), r.fiche.ville, r.fiche.date].filter(x => String(x || '').trim()).join(' - ')).replace(/[\/\\:*?"<>|]/g, ' ').replace(/\s+/g, ' ').trim() + '.json';
 const fichier = r => new File([JSON.stringify(donnees(r), null, 1)], nomFichier(r), {type: 'application/json'});
 function telecharger(r) {
