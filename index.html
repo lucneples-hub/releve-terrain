@@ -142,8 +142,10 @@ function compatible(row, cells) {
   }
   return true;
 }
-function choix(cells, col) {
-  const prec = cells.slice(0, col).concat([null, null, null, null, null, null, null]).slice(0, 7);
+// aj : colonnes dont la réponse est un ajout du terrain (variante) : elles ne filtrent pas la base
+// (une variante remplace un texte ; les choix suivants restent ceux des lignes qui correspondent au reste)
+function choix(cells, col, aj) {
+  const prec = cells.slice(0, col).map((v, i) => (aj || []).includes(i) && i > 0 ? null : v).concat([null, null, null, null, null, null, null]).slice(0, 7);
   const lignes = BASE.lignes.filter(r => compatible(r, prec));
   const m = new Map();
   lignes.forEach(r => { const v = (r[col] || '').trim(); if (!v) return; const k = norm(v); if (!m.has(k)) m.set(k, {v, n: 0}); m.get(k).n++; });
@@ -159,7 +161,7 @@ function choix(cells, col) {
   const sansObjet = SANS_OBJET.includes(col) && lignes.some(r => !(r[col] || '').trim());
   return {liste: l, lignes: lignes.length, sansObjet};
 }
-function restantes(cells) { return BASE.lignes.filter(r => compatible(r, cells)).length; }
+function restantes(cells, aj) { const c = cells.map((v, i) => (aj || []).includes(i) && i > 0 ? null : v); return BASE.lignes.filter(r => compatible(r, c)).length; }
 
 /* ---------- Données ---------- */
 function nouveau() {
@@ -276,20 +278,20 @@ function vueCascade(app, bar, r) {
   let col = b.q != null ? b.q : colCourante(b);
   // colonnes sans aucun choix possible (ni base ni ajout) : passées d'office (sauf question demandée en modification)
   while (b.q == null && col > 0 && col < 7) {
-    const c = choix(b.cells, col);
+    const c = choix(b.cells, col, b.aj);
     if (c.liste.length || b.cells.slice(0, col).some((v, i) => b.aj.includes(i))) break;
     b.cells[col] = null; col++;
   }
   if (col >= 7) { enregistrerBrouillon(r); toast(b.modif ? 'Modification enregistrée' : 'Poste enregistré'); return history.back(); }
   const actuel = b.q != null ? b.cells[col] : undefined;     // réponse déjà donnée à cette question (modification)
   $('#hTitre').textContent = col === 0 ? 'Nouveau poste' : b.cells[0];
-  const c = choix(b.cells, col);
+  const c = choix(b.cells, col, b.aj);
   const fil = b.cells.slice(0, col).map((v, i) => '<button data-fil="' + i + '" class="' + (v == null ? 'passe' : (b.aj.includes(i) ? 'aj' : '')) + '" title="Revenir à cette question">' + esc(v == null ? LIB[i] + ' : passé' : v) + '</button>').join('');
   const long = col >= 4;
   let h = (fil ? '<div class="fil">' + fil + '</div>' : '') +
     (col > 0 ? '<label class="ou">Où ? <i>(facultatif : n° ou texte, ex. « porte de droite »)</i><input id="ou" value="' + esc(b.ou || '') + '" placeholder="ex. porte de droite, façade cour, fenêtre 3…" enterkeyhint="done"></label>' : '') +
     '<h2>' + esc(QUESTIONS[col]) + '</h2>' +
-    (col > 0 ? '<p class="hint">' + (c.lignes ? c.lignes + ' ligne' + (c.lignes > 1 ? 's' : '') + ' de la base encore possible' + (c.lignes > 1 ? 's' : '') : 'Choix ajouté sur le terrain : la base n\'a pas de ligne correspondante') + '. « Terminer ici » laisse la suite pour le bureau.</p>' : '') +
+    (col > 0 ? '<p class="hint">' + (c.lignes ? c.lignes + ' ligne' + (c.lignes > 1 ? 's' : '') + ' de la base encore possible' + (c.lignes > 1 ? 's' : '') : 'La base n\'a pas de ligne correspondante') + '. « Terminer ici » laisse la suite pour le bureau.</p>' : '') +
     '<div class="' + (col === 0 ? 'grp' : 'opts') + '">' +
     (actuel !== undefined ? '<p class="hint" style="margin-top:-4px">Réponse actuelle : <b>' + esc(actuel == null ? 'passée' : (actuel === '' ? 'sans objet' : actuel)) + '</b>. Touchez un autre choix pour la changer ; les réponses suivantes sont gardées si elles restent possibles.</p>' : '') +
     c.liste.map((o, k) => { const cur = actuel != null && norm(o.v) === norm(actuel);
@@ -306,7 +308,7 @@ function vueCascade(app, bar, r) {
       const x = b.cells[i];
       if (x === undefined) break;
       if (x === null || b.aj.includes(i)) continue;
-      const c2 = choix(b.cells, i);
+      const c2 = choix(b.cells, i, b.aj);
       const ok = (x === '' && c2.sansObjet) || c2.liste.some(o => norm(o.v) === norm(x));
       if (!ok) { for (let j = i; j < 7; j++) delete b.cells[j]; b.aj = b.aj.filter(k => k < i); break; }
     }
@@ -375,7 +377,7 @@ function vuePoste(app, bar, r) {
   }).join('') + '</div>' +
   '<label class="f">Où ? (facultatif)<input id="ouP" value="' + esc(p.ou || '') + '" placeholder="ex. porte de droite"></label>' +
   '<label class="f">Note (quantités, n° de photo…)<textarea id="note">' + esc(p.note) + '</textarea></label>' +
-  '<p class="hint">Restent ' + restantes(p.cells) + ' ligne(s) de la base pour ce poste.</p>' +
+  '<p class="hint">Restent ' + restantes(p.cells, p.aj) + ' ligne(s) de la base pour ce poste' + (p.aj.length ? ' (les variantes du terrain y remplaceront le texte d\'origine)' : '') + '.</p>' +
   '<div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn l" id="bMod">Modifier les réponses</button><button class="btn d" id="bSup">Supprimer ce poste</button></div>';
   $('#note').oninput = e => { p.note = e.target.value; touche(r); };
   $('#ouP').oninput = e => { p.ou = e.target.value.trim(); touche(r); };
