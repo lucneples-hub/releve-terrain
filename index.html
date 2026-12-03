@@ -88,14 +88,27 @@ const LIB = ['Groupe', 'Type de support', 'Surface actuelle', 'État actuel', 'T
 const QUESTIONS = ['Quel groupe ?', 'Quel support ?', "Quelle surface aujourd'hui ?", 'Dans quel état ?', 'Quels travaux préparatoires ?', 'Quelle technique ?', 'Quelles couleurs et finition ?'];
 const SANS_OBJET = [2, 3];      // dans la base, une case vide de ces colonnes veut dire « sans objet » (ligne valable quel que soit le choix)
 const ORDRE_GROUPES = ['Parement', 'Encadrements', 'Modénatures', 'Moulurations', 'Appuis', 'Balcons', 'Gardes Corps', 'Couronnement', 'Soubassement', "Chaîne d'angle", 'Décors', 'Zinguerie', 'Ferronneries', 'Contrevents', 'Volets', 'Volets intérieurs', 'Volets roulants', 'Stores', 'Fenêtres', 'Baies', 'Porte', 'Portail', 'Devanture', 'Seuils', 'Lucarnes', 'Souches', 'Pignon', 'Dénaturation', 'TX annexes et parasites', 'Travaux divers'];
-const KEY = 'releves_terrain_v2', KEY_AJ = 'releves_ajouts_v2', KEY_AUT = 'releves_auteur_v1', KEY_BASE = 'releves_base_v1';
+const KEY = 'releves_terrain_v2', KEY_AJ = 'releves_ajouts_v2', KEY_AUT = 'releves_auteur_v1', KEY_BASE = 'releves_base_v1', KEY_CONS = 'releves_conseils_v1', KEY_CP = 'releves_cp_v1';
 
 const lire = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch { return d; } };
 const ecrire = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
 let BASE = lire(KEY_BASE, null) || BASE_INTEGREE;
 let RELEVES = lire(KEY, []);
-let AJOUTS = lire(KEY_AJ, {});           // { groupe: { colonne: [valeurs] } }, « * » = nouveaux groupes
+let AJOUTS = lire(KEY_AJ, {});
+let CONSEILS = lire(KEY_CONS, []);       // conseils finalisés importés (fichiers « … conseil.json » de Fabrique)           // { groupe: { colonne: [valeurs] } }, « * » = nouveaux groupes
 const sauver = () => ecrire(KEY, RELEVES);
+const touche = r => { r.modifie = new Date().toISOString(); sauver(); };
+// Nom court d'un dossier : n° + nom de la voie (sans « rue de… ») + code postal, ex. « 13 Metz 34070 »
+const TYPES_VOIE = /^(rue|r|avenue|av|ave|boulevard|bd|bld|place|pl|chemin|ch|che|impasse|imp|all[ée]e|all|cours|quai|route|rte|faubourg|fbg|fg|square|sq|passage|pass|mont[ée]e|traverse|trav|rond-point|esplanade|promenade|prom|sentier|lotissement|lot|r[ée]sidence|r[ée]s|plan|parvis|cit[ée]|voie|rampe|ruelle|carrefour|hameau|grand[- ]rue|grand'rue)\.?\s+/i;
+function voieCourte(rue) {
+  let v = String(rue || '').trim().replace(/\s+/g, ' ');
+  v = v.replace(TYPES_VOIE, '');
+  v = v.replace(/^(de la|de l'|de l’|du|des|de|d'|d’)\s*/i, '');
+  return v.trim();
+}
+function nomDossier(numero, rue, cp) {
+  return [String(numero || '').trim(), voieCourte(rue), String(cp || '').trim()].filter(Boolean).join(' ').replace(/[\/\\:*?"<>|]/g, ' ').replace(/\s+/g, ' ').trim();
+}
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -103,7 +116,7 @@ const norm = s => String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g
 const aujourdhui = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 const dateFr = s => { const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(s || ''); return m ? m[3] + '/' + m[2] + '/' + m[1] : (s || ''); };
 const adresse = f => [f.numero, f.rue].filter(x => String(x || '').trim()).join(' ').trim();
-const titreReleve = r => adresse(r.fiche) || r.fiche.nom || 'Relevé sans adresse';
+const titreReleve = r => nomDossier(r.fiche.numero, r.fiche.rue, r.fiche.cp) || r.fiche.nom || 'Relevé sans adresse';
 const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
 /* ---------- Cascade : choix possibles d'une colonne, d'après les réponses précédentes ---------- */
@@ -137,7 +150,7 @@ function restantes(cells) { return BASE.lignes.filter(r => compatible(r, cells))
 
 /* ---------- Données ---------- */
 function nouveau() {
-  const r = {id: uid('rt-'), cree: new Date().toISOString(), fiche: {nom: '', numero: '', rue: '', ville: '', tel: '', date: aujourdhui(), auteur: lire(KEY_AUT, '')}, postes: []};
+  const r = {id: uid('rt-'), cree: new Date().toISOString(), fiche: {nom: '', numero: '', rue: '', cp: lire(KEY_CP, ''), ville: '', tel: '', date: aujourdhui(), auteur: lire(KEY_AUT, '')}, postes: []};
   RELEVES.unshift(r); sauver(); return r;
 }
 const cur = () => RELEVES.find(r => r.id === etat.id);
@@ -160,22 +173,25 @@ function demander(texte, oui, non, fn) {
 function rendu() {
   const app = $('#app'), bar = $('#bar');
   const r = cur();
-  if (etat.vue !== 'liste' && !r) return aller({vue: 'liste'}, false);
+  if (!['liste', 'dossiers', 'conseil'].includes(etat.vue) && !r) return aller({vue: 'liste'}, false);
   if (etat.vue === 'cascade' && !brouillon) return aller({vue: 'releve', id: r.id}, false);
   $('#hBack').style.display = etat.vue === 'liste' ? 'none' : '';
-  ({liste: vueListe, releve: vueReleve, cascade: vueCascade, poste: vuePoste, resume: vueResume})[etat.vue](app, bar, r);
+  ({liste: vueListe, releve: vueReleve, cascade: vueCascade, poste: vuePoste, resume: vueResume, dossiers: vueDossiers, conseil: vueConseil})[etat.vue](app, bar, r);
 }
 
 /* ---------- Liste des relevés ---------- */
 function vueListe(app, bar) {
   $('#hTitre').textContent = 'Relevés terrain';
-  app.innerHTML = '<h2>Mes relevés</h2>' + (RELEVES.length ? RELEVES.map(r =>
+  const enCours = RELEVES.filter(r => !r.envoyeLe || (r.modifie && r.modifie > r.envoyeLe));
+  app.innerHTML = '<button class="it" id="bDos" style="border-color:var(--b)"><div><b>📂 Dossiers existants</b><small>Relevés envoyés et conseils finalisés, pour le code postal où vous êtes</small></div>›</button>' +
+    '<h2>Relevés en cours</h2>' + (enCours.length ? enCours.map(r =>
     '<button class="it" data-o="' + r.id + '"><div><b>' + esc(titreReleve(r)) + '</b><small>' + esc([r.fiche.ville, dateFr(r.fiche.date), r.postes.length + ' poste' + (r.postes.length > 1 ? 's' : ''), r.envoye ? 'envoyé le ' + dateFr(r.envoye) : ''].filter(Boolean).join(' · ')) + '</small></div>›</button>').join('')
-    : '<div class="vide">Aucun relevé pour l\'instant.<br>Touchez « Nouveau relevé » pour commencer.</div>') +
+    : '<div class="vide">Aucun relevé en cours.<br>Touchez « Nouveau relevé » pour commencer. Les relevés envoyés sont dans « 📂 Dossiers existants ».</div>') +
     '<p class="hint">Tout est enregistré dans ce navigateur au fur et à mesure, même sans réseau.</p>' +
     '<div class="card"><b>Base de Fabrique à précos</b><p class="hint" style="margin:4px 0 10px">' + BASE.lignes.length + ' lignes' + (BASE.version ? ', version du ' + esc(BASE.version) : '') + '. Pour la remettre à jour : dans Fabrique, menu ☰ › « 📱 Base pour le relevé terrain », puis choisissez ce fichier ici.</p>' +
     '<label class="btn l fichier">Mettre à jour la base…<input type="file" id="fBase" accept=".json,application/json" hidden></label></div>';
   app.querySelectorAll('[data-o]').forEach(b => b.onclick = () => aller({vue: 'releve', id: b.dataset.o}));
+  $('#bDos').onclick = () => aller({vue: 'dossiers'});
   $('#fBase').onchange = e => {
     const f = e.target.files[0]; if (!f) return; const fr = new FileReader();
     fr.onload = () => {
@@ -203,12 +219,13 @@ function resteTexte(p) {
 function vueReleve(app, bar, r) {
   $('#hTitre').textContent = titreReleve(r);
   const f = r.fiche;
-  const ch = (k, l, ph, t = 'text') => '<label class="f">' + l + '<input data-f="' + k + '" type="' + t + '" value="' + esc(f[k]) + '" placeholder="' + esc(ph) + '"' + (t === 'tel' ? ' inputmode="tel"' : '') + '></label>';
+  const ch = (k, l, ph, t = 'text') => '<label class="f">' + l + '<input data-f="' + k + '" type="' + (t === 'cp' ? 'text' : t) + '" value="' + esc(f[k]) + '" placeholder="' + esc(ph) + '"' + (t === 'tel' ? ' inputmode="tel"' : '') + (t === 'cp' ? ' inputmode="numeric" maxlength="5"' : '') + '></label>';
   const groupes = [];
   r.postes.forEach(p => { if (!groupes.includes(p.cells[0])) groupes.push(p.cells[0]); });
   app.innerHTML = '<div class="card">' + ch('nom', 'Façade de M. / Mme', 'ex. M. et Mme Martin') +
     '<div class="row2">' + ch('numero', 'N°', '12') + ch('rue', 'Rue', 'rue de Metz') + '</div>' +
-    '<div class="row2b">' + ch('ville', 'Ville', 'Montpellier') + ch('tel', 'Tél.', '06 …', 'tel') + '</div>' +
+    '<div class="row2">' + ch('cp', 'Code postal', '34070', 'cp') + ch('ville', 'Ville', 'Montpellier') + '</div>' +
+    ch('tel', 'Tél.', '06 …', 'tel') +
     '<div class="row2b">' + ch('date', 'Le', '', 'date') + ch('auteur', 'Relevé par', 'ex. LN 34') + '</div></div>' +
     '<h3>Postes relevés (' + r.postes.length + ')</h3>' +
     (r.postes.length ? groupes.map(g => '<h3 style="color:var(--b);margin-top:12px">' + esc(g) + '</h3>' + r.postes.filter(p => p.cells[0] === g).map(p =>
@@ -216,8 +233,8 @@ function vueReleve(app, bar, r) {
       : '<div class="vide">Aucun poste. « + Ajouter un poste » : choisissez le groupe (l\'élément de façade), puis répondez aux questions.</div>') +
     '<div style="display:flex;gap:10px;margin:18px 0 8px;flex-wrap:wrap"><button class="btn l" id="bRes">Voir le résumé</button><button class="btn d" id="bDel">Supprimer ce relevé</button></div>';
   app.querySelectorAll('[data-f]').forEach(i => i.oninput = () => {
-    f[i.dataset.f] = i.value; if (i.dataset.f === 'auteur') ecrire(KEY_AUT, i.value);
-    sauver(); $('#hTitre').textContent = titreReleve(r);
+    f[i.dataset.f] = i.value; if (i.dataset.f === 'auteur') ecrire(KEY_AUT, i.value); if (i.dataset.f === 'cp') ecrire(KEY_CP, i.value.trim());
+    touche(r); $('#hTitre').textContent = titreReleve(r);
   });
   app.querySelectorAll('[data-p]').forEach(b => b.onclick = () => aller({vue: 'poste', id: r.id, p: b.dataset.p}));
   $('#bRes').onclick = () => aller({vue: 'resume', id: r.id});
@@ -234,7 +251,7 @@ function enregistrerBrouillon(r) {
   const p = {id: b.id, cells: [0, 1, 2, 3, 4, 5, 6].map(i => b.cells[i] === undefined ? null : b.cells[i]), aj: b.aj.slice(), note: b.note || '', ou: (b.ou || '').trim()};
   const i = r.postes.findIndex(x => x.id === p.id);
   if (i >= 0) r.postes[i] = p; else r.postes.push(p);
-  sauver();
+  touche(r);
 }
 function vueCascade(app, bar, r) {
   const b = brouillon;
@@ -308,22 +325,22 @@ function vuePoste(app, bar, r) {
   '<label class="f">Note (quantités, n° de photo…)<textarea id="note">' + esc(p.note) + '</textarea></label>' +
   '<p class="hint">Restent ' + restantes(p.cells) + ' ligne(s) de la base pour ce poste.</p>' +
   '<div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn l" id="bMod">Modifier les réponses</button><button class="btn d" id="bSup">Supprimer ce poste</button></div>';
-  $('#note').oninput = e => { p.note = e.target.value; sauver(); };
-  $('#ouP').oninput = e => { p.ou = e.target.value.trim(); sauver(); };
+  $('#note').oninput = e => { p.note = e.target.value; touche(r); };
+  $('#ouP').oninput = e => { p.ou = e.target.value.trim(); touche(r); };
   $('#bMod').onclick = () => {
     brouillon = {id: p.id, cells: [], aj: p.aj.slice(), note: p.note, ou: p.ou || ''};
     let n = 0; for (let i = 0; i < 7; i++) { if (p.cells[i] != null) n = i + 1; }
     for (let i = 0; i < n; i++) brouillon.cells[i] = p.cells[i];
     history.replaceState({vue: 'cascade', id: r.id}, ''); etat = {vue: 'cascade', id: r.id}; rendu();
   };
-  $('#bSup').onclick = () => demander('Supprimer ce poste ?', 'Supprimer', 'Annuler', () => { r.postes = r.postes.filter(x => x.id !== p.id); sauver(); history.back(); });
+  $('#bSup').onclick = () => demander('Supprimer ce poste ?', 'Supprimer', 'Annuler', () => { r.postes = r.postes.filter(x => x.id !== p.id); touche(r); history.back(); });
   bar.innerHTML = '<button class="btn" id="bOk">✓ OK</button>'; $('#bOk').onclick = () => history.back();
 }
 
 /* ---------- Résumé, fichier, envoi ---------- */
 function texteResume(r) {
   const f = r.fiche, L = [];
-  L.push('RELEVÉ AVANT TRAVAUX — ' + (adresse(f) || '(adresse non saisie)') + (f.ville ? ', ' + f.ville : ''));
+  L.push('RELEVÉ AVANT TRAVAUX — ' + (adresse(f) || '(adresse non saisie)') + ([f.cp, f.ville].filter(Boolean).length ? ', ' + [f.cp, f.ville].filter(Boolean).join(' ') : ''));
   if (f.nom) L.push('Façade de : ' + f.nom);
   if (f.tel) L.push('Tél. : ' + f.tel);
   L.push('Le ' + dateFr(f.date) + (f.auteur ? ' — relevé par ' + f.auteur : ''));
@@ -337,9 +354,9 @@ function texteResume(r) {
   if (r.postes.some(p => p.aj.length)) L.push('', '* ajouté sur le terrain');
   return L.join('\n');
 }
-const donnees = r => ({format: 'releve-terrain', version: 2, id: r.id, exporte: new Date().toISOString(), base: BASE.version || '', fiche: r.fiche,
-  postes: r.postes.map(p => ({cells: p.cells, ajouts: p.aj, ou: p.ou || '', note: p.note.trim()}))});
-const nomFichier = r => ('Relevé ' + [adresse(r.fiche), r.fiche.ville, r.fiche.date].filter(x => String(x || '').trim()).join(' - ')).replace(/[\/\\:*?"<>|]/g, ' ').replace(/\s+/g, ' ').trim() + '.json';
+const donnees = r => ({format: 'releve-terrain', version: 2, id: r.id, exporte: new Date().toISOString(), modifie: r.modifie || r.cree, base: BASE.version || '', fiche: r.fiche,
+  postes: r.postes.map(p => ({id: p.id, cells: p.cells, ajouts: p.aj, ou: p.ou || '', note: p.note.trim()}))});
+const nomFichier = r => (nomDossier(r.fiche.numero, r.fiche.rue, r.fiche.cp) || 'Relevé ' + (r.fiche.date || aujourdhui())) + '.json';
 const fichier = r => new File([JSON.stringify(donnees(r), null, 1)], nomFichier(r), {type: 'application/json'});
 function telecharger(r) {
   const f = fichier(r), a = document.createElement('a');
@@ -347,16 +364,17 @@ function telecharger(r) {
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
 }
 async function envoyer(r) {
-  const f = fichier(r), sujet = 'Relevé terrain — ' + titreReleve(r) + (r.fiche.ville ? ', ' + r.fiche.ville : '');
+  const f = fichier(r), sujet = nomDossier(r.fiche.numero, r.fiche.rue, r.fiche.cp) || ('Relevé terrain ' + dateFr(r.fiche.date));
   if (navigator.canShare && navigator.canShare({files: [f]})) {
-    try { await navigator.share({files: [f], title: sujet, text: texteResume(r)}); r.envoye = aujourdhui(); sauver(); return; }
+    try { await navigator.share({files: [f], title: sujet, text: texteResume(r)}); marquerEnvoye(r); return; }
     catch (e) { if (e && e.name === 'AbortError') return; }
   }
   telecharger(r);
   const corps = texteResume(r) + '\n\nFichier joint : ' + f.name + ' (téléchargé, à joindre à ce mail).\n\n--- DONNÉES POUR FABRIQUE À PRÉCOS ---\n' + JSON.stringify(donnees(r)) + '\n--- FIN ---';
   location.href = 'mailto:?subject=' + encodeURIComponent(sujet) + '&body=' + encodeURIComponent(corps);
-  r.envoye = aujourdhui(); sauver();
+  marquerEnvoye(r);
 }
+function marquerEnvoye(r) { r.envoye = aujourdhui(); r.envoyeLe = new Date().toISOString(); sauver(); }
 function menuEnvoi(r) {
   if (!r.postes.length) return toast('Ajoutez au moins un poste avant d\'envoyer.');
   const bg = document.createElement('div'); bg.className = 'dlg-bg';
@@ -369,6 +387,84 @@ function vueResume(app, bar, r) {
   app.innerHTML = '<h2>' + esc(titreReleve(r)) + '</h2><div class="resume"></div><p class="hint" style="margin-top:12px">Au bureau, glissez simplement la pièce jointe du mail (fichier .json) sur la fenêtre de Fabrique à précos, sans l\'ouvrir.</p>';
   app.querySelector('.resume').textContent = texteResume(r);
   bar.innerHTML = '<button class="btn" id="bSend">✉️ Enregistrer / envoyer</button>'; $('#bSend').onclick = () => menuEnvoi(r);
+}
+
+/* ---------- Dossiers existants : relevés et conseils finalisés du code postal saisi ---------- */
+function importerFichiers(files, fin) {
+  let nr = 0, nc = 0, deja = 0, mauvais = 0, n = files.length;
+  if (!n) return;
+  [...files].forEach(f => {
+    const fr = new FileReader();
+    fr.onload = () => {
+      try {
+        const t = String(fr.result || ''), a = t.indexOf('{'), b = t.lastIndexOf('}');
+        const o = JSON.parse(t.slice(a, b + 1));
+        if (o.format === 'releve-terrain' && o.version >= 2 && Array.isArray(o.postes)) {
+          const r = {id: o.id, cree: o.modifie || o.exporte, modifie: o.modifie || o.exporte, fiche: Object.assign({nom: '', numero: '', rue: '', cp: '', ville: '', tel: '', date: '', auteur: ''}, o.fiche || {}),
+            postes: o.postes.map(p => ({id: p.id || uid('p-'), cells: (p.cells || []).concat([null, null, null, null, null, null, null]).slice(0, 7), aj: p.ajouts || [], ou: p.ou || '', note: p.note || ''})),
+            envoye: (o.exporte || '').slice(0, 10), envoyeLe: o.modifie || o.exporte};
+          const i = RELEVES.findIndex(x => x.id === r.id);
+          if (i >= 0 && (RELEVES[i].modifie || '') >= (r.modifie || '')) deja++;
+          else { if (i >= 0) RELEVES[i] = r; else RELEVES.push(r); nr++; }
+        } else if (o.format === 'conseil-facade' && Array.isArray(o.lignes)) {
+          const i = CONSEILS.findIndex(x => x.id === o.id);
+          if (i >= 0) CONSEILS[i] = o; else CONSEILS.push(o); nc++;
+        } else mauvais++;
+      } catch { mauvais++; }
+      if (--n === 0) {
+        sauver(); if (!ecrire(KEY_CONS, CONSEILS)) toast('Mémoire du navigateur pleine : conseils non gardés.');
+        toast([nr ? nr + ' relevé(s)' : '', nc ? nc + ' conseil(s)' : '', deja ? deja + ' déjà à jour' : '', mauvais ? mauvais + ' fichier(s) non reconnu(s)' : ''].filter(Boolean).join(' · ') || 'Rien à importer');
+        fin();
+      }
+    };
+    fr.readAsText(f, 'utf-8');
+  });
+}
+function vueDossiers(app, bar) {
+  $('#hTitre').textContent = 'Dossiers existants';
+  const cp = lire(KEY_CP, '');
+  app.innerHTML = '<h2>Dossiers existants</h2>' +
+    '<label class="f">Code postal du lieu où vous êtes<input id="cpD" inputmode="numeric" maxlength="5" value="' + esc(cp) + '" placeholder="ex. 34070" style="font-size:22px;font-weight:600;letter-spacing:2px"></label>' +
+    '<div id="listeD"></div>' +
+    '<div class="card" style="margin-top:16px"><b>Ajouter des dossiers sur cet appareil</b><p class="hint" style="margin:4px 0 10px">Choisissez un ou plusieurs fichiers .json : relevés (« 13 Metz 34070.json ») ou conseils finalisés (« 13 Metz 34070 conseil.json », fabriqués par Fabrique avec le PDF), reçus par mail ou rangés dans Fichiers / iCloud Drive. Ils restent ensuite sur cet appareil.</p>' +
+    '<label class="btn l fichier">Choisir des fichiers…<input type="file" id="fDos" accept=".json,application/json" multiple hidden></label></div>';
+  const liste = () => {
+    const v = $('#cpD').value.trim();
+    const el = $('#listeD');
+    if (v.length < 2) { el.innerHTML = '<div class="vide">Saisissez le code postal pour voir les dossiers de ce lieu.</div>'; return; }
+    const rel = RELEVES.filter(r => String(r.fiche.cp || '').trim() === v);
+    const con = CONSEILS.filter(c => String((c.fiche || {}).cp || '').trim() === v);
+    const items = rel.map(r => ({k: titreReleve(r), h: '<button class="it" data-r="' + r.id + '"><div><b>' + esc(titreReleve(r)) + '</b><small>Relevé du ' + esc(dateFr(r.fiche.date)) + ' · ' + r.postes.length + ' poste(s)' + (r.fiche.auteur ? ' · ' + esc(r.fiche.auteur) : '') + '</small></div>›</button>'}))
+      .concat(con.map(c => ({k: c.nom || '', h: '<button class="it" data-c="' + esc(c.id) + '" style="border-left:5px solid #2e7d32"><div><b>' + esc(c.nom || c.fiche.adresse) + '</b><small>Conseil finalisé du ' + esc(dateFr(c.date)) + ' · ' + c.lignes.length + ' ligne(s)' + (c.fiche.auteur ? ' · ' + esc(c.fiche.auteur) : '') + '</small></div>›</button>'})));
+    items.sort((a, b) => a.k.localeCompare(b.k, 'fr', {numeric: true}));
+    el.innerHTML = items.length ? items.map(x => x.h).join('') : '<div class="vide">Aucun dossier pour le ' + esc(v) + ' sur cet appareil.</div>';
+    el.querySelectorAll('[data-r]').forEach(b => b.onclick = () => aller({vue: 'releve', id: b.dataset.r}));
+    el.querySelectorAll('[data-c]').forEach(b => b.onclick = () => aller({vue: 'conseil', c: b.dataset.c}));
+  };
+  $('#cpD').oninput = () => { ecrire(KEY_CP, $('#cpD').value.trim()); liste(); };
+  $('#fDos').onchange = e => importerFichiers(e.target.files, liste);
+  liste();
+  bar.innerHTML = '<button class="btn" id="bNew2">+ Nouveau relevé</button>';
+  $('#bNew2').onclick = () => aller({vue: 'releve', id: nouveau().id});
+}
+function vueConseil(app, bar) {
+  const c = CONSEILS.find(x => x.id === etat.c); if (!c) return history.back();
+  $('#hTitre').textContent = c.nom || 'Conseil';
+  const groupes = [];
+  c.lignes.forEach(l => { if (!groupes.includes(l.groupe)) groupes.push(l.groupe); });
+  const champ = (lib, v) => v ? '<div style="margin-top:4px"><small style="color:var(--mut)">' + esc(lib) + '</small><br>' + esc(v) + '</div>' : '';
+  app.innerHTML = '<h2>' + esc(c.fiche.adresse || c.nom) + '</h2><p class="hint">' + esc([c.fiche.cp, c.fiche.ville].filter(Boolean).join(' ')) + ' · conseil du ' + esc(dateFr(c.date)) + (c.fiche.auteur ? ' par ' + esc(c.fiche.auteur) : '') + '</p>' +
+    groupes.map((g, n) => '<h3 style="color:var(--b)">' + (n + 1) + '. ' + esc(g) + '</h3>' + c.lignes.filter(l => l.groupe === g).map(l => {
+      const x = l.cells;
+      return '<div class="card">' + (l.position ? '<b style="color:#7a5313">Où : ' + esc(l.position) + '</b><br>' : '') +
+        '<small style="color:var(--mut)">' + esc([x[1], x[2], x[3]].filter(Boolean).join(' · ')) + '</small>' +
+        champ(LIB[4], x[4]) + champ(LIB[5], x[5]) + champ(LIB[6], x[6]) + '</div>';
+    }).join('')).join('') +
+    (c.releveId && RELEVES.some(r => r.id === c.releveId) ? '<button class="btn l" id="bRelC" style="margin:6px 0 12px">Voir le relevé terrain de ce dossier</button>' : '');
+  const b = $('#bRelC'); if (b) b.onclick = () => aller({vue: 'releve', id: c.releveId});
+  bar.innerHTML = '<button class="btn d" id="bSupC">Retirer de cet appareil</button><button class="btn" id="bOkC">✓ OK</button>';
+  $('#bOkC').onclick = () => history.back();
+  $('#bSupC').onclick = () => demander('Retirer ce conseil de cet appareil ? (le fichier d\'origine n\'est pas touché)', 'Retirer', 'Annuler', () => { CONSEILS = CONSEILS.filter(x => x.id !== c.id); ecrire(KEY_CONS, CONSEILS); history.back(); });
 }
 
 rendu();
