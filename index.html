@@ -247,7 +247,8 @@ function vueReleve(app, bar, r) {
   const ch = (k, l, ph, t = 'text') => '<label class="f">' + l + '<input data-f="' + k + '" type="' + (t === 'cp' ? 'text' : t) + '" value="' + esc(f[k]) + '" placeholder="' + esc(ph) + '"' + (t === 'tel' ? ' inputmode="tel"' : '') + (t === 'cp' ? ' inputmode="numeric" maxlength="5"' : '') + '></label>';
   const groupes = [];
   r.postes.forEach(p => { if (!groupes.includes(p.cells[0])) groupes.push(p.cells[0]); });
-  app.innerHTML = '<div class="card">' + ch('nom', 'Façade de M. / Mme', 'ex. M. et Mme Martin') +
+  app.innerHTML = (estEnvoye(r) ? '<div class="card" style="border-color:#2e7d32;background:#eef6ec"><b style="color:#2e7d32">✓ Envoyé le ' + esc(dateFr(r.envoye)) + '</b><p class="hint" style="margin:4px 0 0">Toute modification le remettra dans « Relevés en cours » ; renvoyez-le ensuite.</p></div>' : '') +
+    '<div class="card">' + ch('nom', 'Façade de M. / Mme', 'ex. M. et Mme Martin') +
     '<div class="row2">' + ch('numero', 'N°', '12') + ch('rue', 'Rue', 'rue de Metz') + '</div>' +
     '<div class="row2">' + ch('cp', 'Code postal', '34070', 'cp') + ch('ville', 'Ville', 'Montpellier') + '</div>' +
     ch('tel', 'Tél.', '06 …', 'tel') +
@@ -268,7 +269,7 @@ function vueReleve(app, bar, r) {
   });
   $('#bRes').onclick = () => aller({vue: 'resume', id: r.id});
   $('#bDel').onclick = () => demander('Supprimer définitivement le relevé « ' + titreReleve(r) + ' » de ce téléphone ?', 'Supprimer', 'Annuler', () => { RELEVES = RELEVES.filter(x => x.id !== r.id); sauver(); aller({vue: 'liste'}, false); });
-  bar.innerHTML = '<button class="btn l" id="bAdd">+ Ajouter un poste</button><button class="btn" id="bSend">✉️ Envoyer</button>';
+  bar.innerHTML = '<button class="btn l" id="bAdd">+ Ajouter un poste</button><button class="btn' + (estEnvoye(r) ? ' l' : '') + '" id="bSend">' + (estEnvoye(r) ? '✉️ Renvoyer' : '💾 Enregistrer / ✉️ Envoyer') + '</button>';
   $('#bAdd').onclick = () => { brouillon = {id: uid('p-'), cells: [], aj: [], note: ''}; aller({vue: 'cascade', id: r.id}); };
   $('#bSend').onclick = () => menuEnvoi(r);
 }
@@ -446,17 +447,26 @@ async function enregistrer(r) {
   telecharger(r); toast('Fichier « ' + f.name + ' » enregistré. À ranger dans : ' + rangement());
 }
 async function envoyer(r) {
-  const f = fichier(r), sujet = nomDossier(r.fiche.numero, r.fiche.rue, r.fiche.cp) || ('Relevé terrain ' + dateFr(r.fiche.date));
+  const f = fichier(r), sujet = sujetMail(r);
   if (navigator.canShare && navigator.canShare({files: [f]})) {
-    try { await navigator.share({files: [f], title: sujet, text: texteResume(r)}); marquerEnvoye(r); return; }
+    // L'objet « 13 Metz 34070 » est passé en titre ET en 1re ligne du texte : selon la version d'iOS, Mail prend l'un ou l'autre
+    try { await navigator.share({files: [f], title: sujet, text: sujet + '\n\n' + texteResume(r)}); apresEnvoi(r); return; }
     catch (e) { if (e && e.name === 'AbortError') return; }
   }
   telecharger(r);
   const corps = texteResume(r) + '\n\nFichier joint : ' + f.name + ' (téléchargé, à joindre à ce mail).\n\n--- DONNÉES POUR FABRIQUE À PRÉCOS ---\n' + JSON.stringify(donnees(r)) + '\n--- FIN ---';
   location.href = 'mailto:?subject=' + encodeURIComponent(sujet) + '&body=' + encodeURIComponent(corps);
-  marquerEnvoye(r);
+  apresEnvoi(r);
 }
 function marquerEnvoye(r) { r.envoye = aujourdhui(); r.envoyeLe = new Date().toISOString(); sauver(); }
+const estEnvoye = r => !!r.envoyeLe && !(r.modifie && r.modifie > r.envoyeLe);
+// Après un envoi réussi : retour à l'accueil (le relevé quitte « Relevés en cours », il est dans « Dossiers existants »)
+function apresEnvoi(r) {
+  marquerEnvoye(r);
+  toast('Relevé « ' + titreReleve(r) + ' » envoyé. Il est rangé dans « 📂 Dossiers existants ».');
+  etat = {vue: 'liste'}; history.replaceState(etat, ''); rendu(); window.scrollTo(0, 0);
+}
+const sujetMail = r => nomDossier(r.fiche.numero, r.fiche.rue, r.fiche.cp) || ('Relevé ' + [r.fiche.rue, dateFr(r.fiche.date)].filter(Boolean).join(' '));
 function menuEnvoi(r) {
   if (!r.postes.length) return toast('Ajoutez au moins un poste avant d\'envoyer.');
   const bg = document.createElement('div'); bg.className = 'dlg-bg';
