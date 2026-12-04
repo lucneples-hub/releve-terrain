@@ -110,7 +110,9 @@ const ecrire = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); ret
 let BASE = lire(KEY_BASE, null) || BASE_INTEGREE;
 let RELEVES = lire(KEY, []);
 let AJOUTS = lire(KEY_AJ, {});
-let MASQUES = lire(KEY_MASQ, {});        // { groupe: { colonne: [choix de la base masqués sur cet appareil (normalisés)] } }
+let MASQUES = lire(KEY_MASQ, {});
+let VARIANTES = lire('releves_variantes_v1', {});   // choix créés avec ×2 (variantes d'un texte de la base)
+const estVariante = (g, col, v) => (((VARIANTES[g] || {})[col]) || []).some(x => norm(x) === norm(v));        // { groupe: { colonne: [choix de la base masqués sur cet appareil (normalisés)] } }
 let CONSEILS = lire(KEY_CONS, []);       // conseils finalisés importés (fichiers « … conseil.json » de Fabrique)           // { groupe: { colonne: [valeurs] } }, « * » = nouveaux groupes
 const sauver = () => ecrire(KEY, RELEVES);
 const touche = r => { r.modifie = new Date().toISOString(); sauver(); };
@@ -278,7 +280,8 @@ function vueReleve(app, bar, r) {
 function colCourante(b) { for (let i = 0; i < 7; i++) if (b.cells[i] === undefined) return i; return 7; }
 function enregistrerBrouillon(r) {
   const b = brouillon; brouillon = null;
-  const p = {id: b.id, cells: [0, 1, 2, 3, 4, 5, 6].map(i => b.cells[i] === undefined ? null : b.cells[i]), aj: b.aj.slice(), note: b.note || '', ou: (b.ou || '').trim()};
+  const cells = [0, 1, 2, 3, 4, 5, 6].map(i => b.cells[i] === undefined ? null : b.cells[i]);
+  const p = {id: b.id, cells, aj: b.aj.slice(), va: b.aj.filter(i => cells[i] != null && ((b.va || []).includes(i) || estVariante(cells[0], i, cells[i]))), note: b.note || '', ou: (b.ou || '').trim()};
   const i = r.postes.findIndex(x => x.id === p.id);
   if (i >= 0) r.postes[i] = p; else r.postes.push(p);
   touche(r);
@@ -324,7 +327,7 @@ function vueCascade(app, bar, r) {
     }
     b.q = null;
   };
-  const repondre = (v, aj) => { b.cells[col] = v; b.aj = b.aj.filter(i => i !== col); if (aj) b.aj.push(col); garderSuite(); vueCascade(app, bar, r); window.scrollTo(0, 0); };
+  const repondre = (v, aj) => { b.cells[col] = v; b.aj = b.aj.filter(i => i !== col); b.va = (b.va || []).filter(i => i !== col); if (aj) b.aj.push(col); garderSuite(); vueCascade(app, bar, r); window.scrollTo(0, 0); };
   app.querySelectorAll('[data-k]').forEach(el => {
     const o = c.liste[+el.dataset.k];
     el.onclick = () => repondre(o.v, !!o.aj);
@@ -343,7 +346,9 @@ function vueCascade(app, bar, r) {
     row.scrollIntoView({block: 'nearest', behavior: 'smooth'});
   };
   $('#bAnnAj').onclick = () => { $('#rowAj').hidden = true; ta.value = ''; };
-  $('#bPlus').onclick = () => ouvrirSaisie('', col === 0 ? 'Nom du groupe' : 'Nouveau choix', null);
+  let modeVariante = false;
+  $('#bPlus').onclick = () => { modeVariante = false; } ;
+  $('#bPlus').addEventListener('click', () => ouvrirSaisie('', col === 0 ? 'Nom du groupe' : 'Nouveau choix', null));
   app.querySelectorAll('[data-del]').forEach(el => el.onclick = () => {
     const o = c.liste[+el.dataset.del], g = b.cells[0];
     if (o.aj) demander('Supprimer « ' + o.v + ' » ? Ce choix ajouté sur le terrain ne sera plus proposé (les relevés déjà faits ne changent pas).', 'Supprimer', 'Annuler', () => {
@@ -355,6 +360,7 @@ function vueCascade(app, bar, r) {
   });
   app.querySelectorAll('[data-x2]').forEach(el => el.onclick = () => {
     const o = c.liste[+el.dataset.x2];
+    modeVariante = true;
     ouvrirSaisie(o.v, 'Variante de ce choix', el.closest('.optrow'));
   });
   const ouInp = $('#ou'); if (ouInp) ouInp.oninput = () => { b.ou = ouInp.value; };
@@ -364,7 +370,9 @@ function vueCascade(app, bar, r) {
     AJOUTS[g] = AJOUTS[g] || {}; AJOUTS[g][col] = AJOUTS[g][col] || [];
     const existe = c.liste.find(o => norm(o.v) === norm(v));
     if (existe) return repondre(existe.v, !!existe.aj);
-    AJOUTS[g][col].push(v); ecrire(KEY_AJ, AJOUTS); repondre(v, true);
+    AJOUTS[g][col].push(v); ecrire(KEY_AJ, AJOUTS);
+    if (modeVariante && col > 0) { VARIANTES[g] = VARIANTES[g] || {}; VARIANTES[g][col] = VARIANTES[g][col] || []; VARIANTES[g][col].push(v); ecrire('releves_variantes_v1', VARIANTES); }
+    repondre(v, true);
   };
   $('#bOkAj').onclick = ajouter; ta.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ajouter(); } };
   app.querySelectorAll('[data-fil]').forEach(el => el.onclick = () => { b.q = +el.dataset.fil; vueCascade(app, bar, r); window.scrollTo(0, 0); });
@@ -393,7 +401,7 @@ function vuePoste(app, bar, r) {
   $('#ouP').oninput = e => { p.ou = e.target.value.trim(); touche(r); };
   // Modification : on rouvre les questions à la réponse touchée (ou à la 1re), toutes les réponses restent en place
   const modifier = (q) => {
-    brouillon = {id: p.id, cells: [], aj: p.aj.slice(), note: p.note, ou: p.ou || '', modif: true, q};
+    brouillon = {id: p.id, cells: [], aj: p.aj.slice(), va: (p.va || []).slice(), note: p.note, ou: p.ou || '', modif: true, q};
     let n = 0; for (let i = 0; i < 7; i++) { if (p.cells[i] != null) n = i + 1; }
     for (let i = 0; i < Math.max(n, q); i++) brouillon.cells[i] = p.cells[i];
     aller({vue: 'cascade', id: r.id});
@@ -403,7 +411,7 @@ function vuePoste(app, bar, r) {
   app.querySelectorAll('[data-efface]').forEach(el => el.onclick = () => {
     const k = +el.dataset.efface, v = p.cells[k];
     demander('Effacer la réponse « ' + (v === '' ? 'sans objet' : v) + ' » (' + LIB[k].toLowerCase() + ') ? Elle repassera « à choisir au bureau ».', 'Effacer', 'Annuler', () => {
-      p.cells[k] = null; p.aj = p.aj.filter(x => x !== k); touche(r); rendu();
+      p.cells[k] = null; p.aj = p.aj.filter(x => x !== k); p.va = (p.va || []).filter(x => x !== k); touche(r); rendu();
     });
   });
   $('#bSup').onclick = () => demander('Supprimer ce poste ?', 'Supprimer', 'Annuler', () => { r.postes = r.postes.filter(x => x.id !== p.id); touche(r); history.back(); });
@@ -428,7 +436,7 @@ function texteResume(r) {
   return L.join('\n');
 }
 const donnees = r => ({format: 'releve-terrain', version: 2, id: r.id, exporte: new Date().toISOString(), modifie: r.modifie || r.cree, base: BASE.version || '', fiche: r.fiche,
-  postes: r.postes.map(p => ({id: p.id, cells: p.cells, ajouts: p.aj, ou: p.ou || '', note: p.note.trim()}))});
+  postes: r.postes.map(p => ({id: p.id, cells: p.cells, ajouts: p.aj, variantes: (p.va || p.aj.filter(i => p.cells[i] != null && estVariante(p.cells[0], i, p.cells[i]))), ou: p.ou || '', note: p.note.trim()}))});
 const nomFichier = r => (nomDossier(r.fiche.numero, r.fiche.rue, r.fiche.cp) || 'Relevé ' + (r.fiche.date || aujourdhui())) + '.json';
 const fichier = r => new File([JSON.stringify(donnees(r), null, 1)], nomFichier(r), {type: 'application/json'});
 function telecharger(r) {
@@ -493,7 +501,7 @@ function importerFichiers(files, fin) {
         const o = JSON.parse(t.slice(a, b + 1));
         if (o.format === 'releve-terrain' && o.version >= 2 && Array.isArray(o.postes)) {
           const r = {id: o.id, cree: o.modifie || o.exporte, modifie: o.modifie || o.exporte, fiche: Object.assign({nom: '', numero: '', rue: '', cp: '', ville: '', tel: '', date: '', auteur: ''}, o.fiche || {}),
-            postes: o.postes.map(p => ({id: p.id || uid('p-'), cells: (p.cells || []).concat([null, null, null, null, null, null, null]).slice(0, 7), aj: p.ajouts || [], ou: p.ou || '', note: p.note || ''})),
+            postes: o.postes.map(p => ({id: p.id || uid('p-'), cells: (p.cells || []).concat([null, null, null, null, null, null, null]).slice(0, 7), aj: p.ajouts || [], va: p.variantes || [], ou: p.ou || '', note: p.note || ''})),
             envoye: (o.exporte || '').slice(0, 10), envoyeLe: o.modifie || o.exporte};
           const i = RELEVES.findIndex(x => x.id === r.id);
           if (i >= 0 && (RELEVES[i].modifie || '') >= (r.modifie || '')) deja++;
